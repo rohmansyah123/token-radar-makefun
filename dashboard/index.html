@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Token Radar — pre-token protocols ranked by implied value</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<a class="skip" href="#board">Skip to the board</a>
+<div class="shell">
+<header class="top">
+  <div>
+    <p class="eyebrow"><span class="dot" aria-hidden="true"></span>Token Radar</p>
+    <h1>Pre-token protocols, ranked by implied value</h1>
+    <p class="lede">Every protocol below records no token yet. Each implied value is this entry&rsquo;s own claim, built from the snapshot&rsquo;s own figures: TVL, the category&rsquo;s live-token multiple, seven-day growth, and how long it has run with no token.</p>
+  </div>
+  <dl class="meta" id="meta">
+    <div><dt>Snapshot</dt><dd id="meta-asof">&mdash;</dd></div>
+    <div><dt>Model</dt><dd>radar-2</dd></div>
+    <div><dt>Board</dt><dd id="meta-board">&mdash;</dd></div>
+  </dl>
+</header>
+
+<section class="stats" id="stats" aria-label="Board summary"></section>
+
+<section class="controls" aria-label="Filter the board">
+  <div class="field grow"><label for="q">Search</label><input id="q" type="search" placeholder="Name or slug, e.g. etherfi" autocomplete="off"></div>
+  <div class="field"><label for="cat">Category</label><select id="cat"><option value="all">All categories</option></select></div>
+  <div class="field"><label for="chain">Chain</label><select id="chain"><option value="all">All chains</option></select></div>
+  <div class="field"><label for="mintvl">Min TVL ($M)</label><input id="mintvl" type="number" min="0" step="1" placeholder="0"></div>
+  <label class="toggle"><input id="watchonly" type="checkbox"> Watchlist only</label>
+  <button class="btn" id="clear" type="button">Clear filters</button>
+</section>
+
+<main id="boardwrap">
+  <p class="count" id="count" aria-live="polite"></p>
+  <div class="panel"><div class="tablewrap"><table id="board">
+    <caption>Ranked by implied value. Select a row for its value breakdown and farm plan.</caption>
+    <thead><tr id="theadrow"></tr></thead>
+    <tbody id="tbody"></tbody>
+  </table></div></div>
+  <nav class="pager" id="pager" aria-label="Board pages"></nav>
+</main>
+
+<section id="detail" class="detail" hidden aria-labelledby="d-name">
+  <button class="btn back" id="back" type="button">&larr; Back to board</button>
+  <div class="d-head">
+    <div><p class="eyebrow" id="d-rank"></p><h2 id="d-name"></h2><p class="d-sub" id="d-sub"></p></div>
+    <span class="badge" id="d-badge"></span>
+  </div>
+  <div class="d-stats" id="d-stats"></div>
+  <h3>Value breakdown</h3>
+  <p class="note">Implied value = TVL &times; category multiple &times; growth multiplier &times; maturity multiplier. Every number below comes from the snapshot or from that formula &mdash; no name is special-cased.</p>
+  <table class="mini"><tbody id="d-break"></tbody></table>
+  <h3>Category comparables</h3>
+  <p class="note" id="d-compnote"></p>
+  <table class="mini"><thead><tr><th scope="col">Live token protocol</th><th scope="col" class="r">TVL</th><th scope="col" class="r">Market cap</th><th scope="col" class="r">FDV / TVL</th></tr></thead><tbody id="d-comps"></tbody></table>
+  <h3>Farm plan</h3>
+  <ol class="steps" id="d-steps"></ol>
+  <p class="note">Costs are gas plus the capital at stake; times are setup time plus the hold. Never pay anyone to claim &mdash; claim only from the protocol&rsquo;s own page.</p>
+</section>
+
+<section class="method" aria-labelledby="m-h">
+  <h2 id="m-h">How the implied value is computed</h2>
+  <div class="method-grid">
+    <div>
+      <p><strong>1. Base value.</strong> A protocol&rsquo;s TVL times its category&rsquo;s median FDV/TVL multiple. The multiple is the median across the category&rsquo;s live-token protocols &mdash; tokens that already trade &mdash; so each category is priced by its own market, not by one flat number.</p>
+      <p><strong>2. Growth.</strong> Seven-day TVL change, clamped, moves the base up or down: a growing protocol is worth more than a shrinking one at the same TVL.</p>
+      <p><strong>3. Maturity.</strong> Age since first listing raises the value toward a cap: a protocol that has run for years with no token has had longer to build the habit a launch would price.</p>
+      <p>Implied values are this entry&rsquo;s own claim, computed from the sealed snapshot. They are not a prediction that a token will launch, or when, or at what price.</p>
+    </div>
+    <div>
+      <h3>Category multiples</h3>
+      <table class="mini"><thead><tr><th scope="col">Category</th><th scope="col" class="r">Median FDV / TVL</th><th scope="col" class="r">Comps</th></tr></thead><tbody id="cat-table"></tbody></table>
+    </div>
+  </div>
+  <h3>Live-token comparables &mdash; the market&rsquo;s own values, set aside from the ranking</h3>
+  <p class="note">These protocols already trade, so their market cap is a fact, not a model. They price the categories above and never appear on the pre-token board.</p>
+  <div class="panel"><div class="tablewrap"><table class="mini live"><thead><tr><th scope="col">Protocol</th><th scope="col">Category</th><th scope="col" class="r">TVL</th><th scope="col" class="r">Market cap</th><th scope="col" class="r">FDV / TVL</th></tr></thead><tbody id="live-table"></tbody></table></div></div>
+</section>
+
+<footer>
+  <p>Implied values are this entry&rsquo;s own claim, computed from the sealed snapshot of 2026-11-14. Not investment advice.</p>
+  <p class="fine">Board: pre-token protocols only. A protocol is listed as recording no token when the snapshot carries no market cap, CoinGecko id or symbol for it &mdash; the record is not proof it has none.</p>
+</footer>
+</div>
+<p id="err" class="err" hidden></p>
+<script src="../data.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
