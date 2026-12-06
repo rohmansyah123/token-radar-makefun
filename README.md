@@ -4,7 +4,7 @@
 
 Token Radar — pre-token protocols ranked by implied value. It reads a sealed snapshot of DeFi protocols, ranks every genuine pre-token launch candidate — all 40 watchlist protocols plus every further candidate the snapshot records no token for — by an implied value, and gives each one a concrete 5-step farm plan with costs and times.
 
-The model is data-driven, never a list of names: each protocol's implied value is its TVL times the median market-cap-to-TVL multiple of its own category among protocols that already trade (falling back to the global median when a category has fewer than 3 comparables), adjusted by its 7-day TVL growth and by how long it has run with no token. Protocols whose token already trades are kept apart in a separate live view.
+The model is data-driven, never a list of names. Each protocol's implied value is its size-implied value — log market cap fitted against log TVL by Huber robust regression over the protocols that already trade, adjusted by a shrunk category factor — times a growth factor from its 7-day TVL change and a maturity factor from how long it has run with no token, times token odds: a logistic resemblance score (log TVL, age, chain count, growth, category token rate) for how closely the protocol resembles its already-tokenized peers. Both fitted terms are tested held-out before use (size-curve R² 0.31, token-odds AUC 0.80 on the held-out fifth) and then refit on all the data; ranks carry a bootstrap range over 40 refits. Protocols whose token already trades are kept apart in a separate live view, and a ledger accounts for all 758 protocols in the snapshot.
 
 ## Run it
 
