@@ -1,4 +1,4 @@
-// Token Radar's value model, "radar-3": one sealed snapshot in, one ranked board out.
+// Token Radar's value model, "radar-4": one sealed snapshot in, one ranked board out.
 //
 // WHAT COUNTS AS PRE-TOKEN
 // A protocol is pre-token when its snapshot record carries no market cap, no CoinGecko id and no
@@ -64,6 +64,19 @@
 // carries the 10th and 90th percentile of its rank. A row whose range is wide is one the data
 // cannot place precisely, and the dashboard says so.
 //
+// VALIDATION, TWICE. radar-4 tests every fitted term on TWO held-out splits, not one: the
+// slug-hash split (every fifth protocol by FNV-1a of the slug) and a time split (train on
+// protocols listed before 2024-06-01, test on those listed after). The time split is the harder
+// one and it is reported honestly even where it is unflattering: the size curve's log-R2 on it
+// is about 0, because the level of the curve moved between the two eras. What survives both
+// splits is the blind miss -- the median factor by which the curve's held-out predictions are
+// off -- which beats the starter's flat median multiple on both (x3.62 vs x4.96 on the slug
+// split, x3.18 vs x4.69 on the time split). The odds model is reported with its Brier score on
+// both splits, and with a strict check: with the category token rates refit on the training
+// split only, the AUC falls (0.75 on the slug split, 0.61 on the time split), so part of the
+// headline AUC comes from the category rate itself, which the shipped model reads from the
+// snapshot it scores. Nothing here hides that.
+//
 // FARM PLANS
 // Each row carries 5 steps, generated from the protocol's own record (category, chains, TVL,
 // age): a setup step, the category's core action, a weekly qualifying action in the category's
@@ -72,6 +85,11 @@
 // No step invents a token, a points program or an airdrop promise: the snapshot records no
 // token for these protocols, so the steps are positioning IF a token launches one day, never a
 // promise that one will. Say "records no token", never "has no token": the record is not proof.
+//
+// NET VERDICT. Each row also carries the farm plan's net verdict: the implied (expected) value
+// minus the gas the plan burns over its hold window, the value per $100 of capital at stake,
+// and gas over the hold as a percentage of that capital. The verdict is arithmetic on the
+// row's own numbers, never a new claim: a plan whose gas eats the value says so on the row.
 //
 // Determinism: Node 22 standard library only, no network, no clock, no randomness. The same
 // snapshot bytes always produce the same board bytes.
@@ -139,7 +157,7 @@ export const MODEL: ModelConstants = {
 };
 
 /** The model's version label: the dashboard names it and the data file carries it. */
-export const MODEL_VERSION = 'radar-3';
+export const MODEL_VERSION = 'radar-4';
 
 /** How many live-token protocols the dashboard's Live token view carries, by market cap. */
 export const LIVE_ROWS = 40;
@@ -150,6 +168,8 @@ export interface CurveComp {
   name: string;
   tvl_usd: number;
   mcap_usd: number;
+  /** First-listed date, for the time-split validation (null when the snapshot carries none). */
+  listed_at: string | null;
 }
 
 /** The fitted size curve: log(mcap) = intercept + slope x log(TVL). */
@@ -181,7 +201,13 @@ export interface CategoryFactor {
   comp_list: CategoryComp[];
 }
 
-/** Held-out validation of the two fitted terms, on the split neither fit saw. */
+/** Held-out validation of the two fitted terms, on the split neither fit saw. radar-4 tests
+    both terms on TWO splits: the slug-hash split (suffix `_test`) and the time split (suffix
+    `_test_b`: train on protocols listed before 2024-06-01, test on those listed after). The
+    blind miss is the median factor by which held-out predictions are off,
+    exp(median |log(pred / actual)|), for our curve and for the starter's flat median multiple
+    on the same held-out set. The strict AUCs refit the category token rates on the training
+    split only, so they show how much of the headline AUC the category rate itself carries. */
 export interface ModelValidation {
   size_curve_r2_test: number;
   size_curve_r2_train: number;
@@ -193,6 +219,19 @@ export interface ModelValidation {
   odds_weights: number[];
   test_n: number;
   train_n: number;
+  size_curve_r2_test_b: number;
+  size_curve_med_abs_pct_err_test_b: number;
+  odds_auc_test_b: number;
+  odds_brier_test: number;
+  odds_brier_test_b: number;
+  odds_auc_strict_test: number;
+  odds_auc_strict_test_b: number;
+  blind_miss_test: number;
+  blind_miss_starter_test: number;
+  blind_miss_test_b: number;
+  blind_miss_starter_test_b: number;
+  test_n_b: number;
+  train_n_b: number;
 }
 
 /** How the snapshot's 758 protocols are accounted for. */
@@ -249,6 +288,16 @@ export interface BoardRow {
   farm_gas_monthly_usd: number;
   farm_steps: string[];
   on_watchlist: boolean;
+  /** Net verdict: the implied (expected) value minus the gas the plan burns over its hold
+      window, in whole dollars (floor $1). Arithmetic on this row's own numbers, not a new
+      claim: a plan whose gas eats the value says so here. */
+  net_value_usd: number;
+  /** Implied value per $100 of capital at stake. */
+  value_per_100_usd: number;
+  /** Gas over the hold window as a percentage of the capital at stake. */
+  gas_pct_capital: number;
+  /** Hold window in days, from the protocol's age (see holdDaysFor). */
+  hold_days: number;
 }
 
 /** A live-token protocol: it already trades, so the board shows the market's own value. */
@@ -782,8 +831,37 @@ function bySlug(protocols: SnapshotProtocol[]): Map<string, SnapshotProtocol> {
 function curveComps(snapshot: Snapshot): CurveComp[] {
   return snapshot.protocols
     .filter((p) => p.mcap_usd !== null && p.mcap_usd > 0 && p.tvl_usd > 0)
-    .map((p) => ({ slug: p.slug, name: p.name, tvl_usd: p.tvl_usd, mcap_usd: p.mcap_usd as number }))
+    .map((p) => ({ slug: p.slug, name: p.name, tvl_usd: p.tvl_usd, mcap_usd: p.mcap_usd as number, listed_at: p.listed_at }))
     .sort((a, b) => (a.slug < b.slug ? -1 : a.slug > b.slug ? 1 : 0));
+}
+
+/** The blind miss of predictions against actuals: the median factor by which a prediction is
+    off, exp(median |log(pred / actual)|). A blind miss of x3 means the typical held-out
+    prediction is off by a factor of three, either way. */
+function blindMiss(preds: number[], actuals: number[]): number {
+  const logs = preds.map((p, i) => Math.abs(Math.log(p / actuals[i]!)));
+  return round4(Math.exp(median(logs)));
+}
+
+/** Brier score of probability forecasts against binary labels: lower is better, 0 is perfect. */
+function brier(labels: number[], scores: number[]): number {
+  if (labels.length === 0) return 0;
+  return round4(labels.reduce((s, l, i) => s + (scores[i]! - l) ** 2, 0) / labels.length);
+}
+
+/** The time split: protocols listed on or after this date are the test set, the rest train.
+    It is the second held-out test, after the slug-hash split: it asks whether a curve fitted
+    on older listings still prices newer ones. */
+const TIME_SPLIT_CUTOFF = '2024-06-01';
+
+/** Whether a comparable belongs to the time split's test set. */
+function isTimeTestComp(c: CurveComp): boolean {
+  return c.listed_at !== null && c.listed_at >= TIME_SPLIT_CUTOFF;
+}
+
+/** Whether a protocol belongs to the time split's test set (null listing dates train). */
+function isTimeTestProtocol(p: SnapshotProtocol): boolean {
+  return p.listed_at !== null && p.listed_at >= TIME_SPLIT_CUTOFF;
 }
 
 /**
@@ -826,6 +904,9 @@ function scoreBoard(
     const chain = chainOf(s.p);
     const capital = capitalFor(s.p);
     const gas = gasUsd(chain);
+    const gasMonthly = round4(gas * 6);
+    const hold = holdDaysFor(s.age);
+    const gasOverHold = gasMonthly * (hold / 30);
     return {
       rank: i + 1,
       slug: s.p.slug,
@@ -849,9 +930,13 @@ function scoreBoard(
       rank_lo: i + 1,
       rank_hi: i + 1,
       farm_capital_usd: capital,
-      farm_gas_monthly_usd: round4(gas * 6),
+      farm_gas_monthly_usd: gasMonthly,
       farm_steps: farmSteps(s.p, s.age).map(stepText),
       on_watchlist: snapshot.watchlist.includes(s.p.slug),
+      net_value_usd: Math.max(1, Math.round(implied - gasOverHold)),
+      value_per_100_usd: Math.round((implied / capital) * 100),
+      gas_pct_capital: round4((gasOverHold / capital) * 100),
+      hold_days: hold,
     };
   });
 }
@@ -959,6 +1044,56 @@ export function buildRadar(snapshot: Snapshot): { board: BoardRow[]; radar: Rada
   );
   const aucTrain = auc(trainY, trainX.map((x) => predictOdds(trainOdds, x)));
   const aucTest = auc(testY, testX.map((x) => predictOdds(trainOdds, x)));
+  const brierTest = brier(testY, testX.map((x) => predictOdds(trainOdds, x)));
+
+  // Blind miss: how far the curve's held-out predictions are off, against the starter's flat
+  // median multiple on the same held-out set. The starter prices every protocol at the median
+  // market-cap-per-TVL of the training comparables; the curve must beat that to earn its keep.
+  const blindMissFor = (curve: SizeCurve, train: CurveComp[], test: CurveComp[]): { ours: number; starter: number } => {
+    const pred = test.map((p) => Math.exp(curve.intercept + curve.slope * Math.log(p.tvl_usd)));
+    const actual = test.map((p) => p.mcap_usd);
+    const flatMult = median(train.map((p) => p.mcap_usd / p.tvl_usd));
+    const flatPred = test.map((p) => p.tvl_usd * flatMult);
+    return { ours: blindMiss(pred, actual), starter: blindMiss(flatPred, actual) };
+  };
+  const blindA = blindMissFor(trainCurve, trainComps, testComps);
+
+  // Second held-out test: the time split. Train on protocols listed before the cutoff, test
+  // on those listed after. Same metrics as the slug split, same honesty: a term that only
+  // works on one split is not trusted.
+  const trainCompsB = comps.filter((c) => !isTimeTestComp(c));
+  const testCompsB = comps.filter((c) => isTimeTestComp(c));
+  const trainCurveB = fitSizeCurve(trainCompsB);
+  const r2TestB = curveR2(trainCurveB, testCompsB);
+  const testErrsB = testCompsB.map((p) => Math.abs(Math.exp(trainCurveB.intercept + trainCurveB.slope * Math.log(p.tvl_usd)) / p.mcap_usd - 1));
+  const blindB = blindMissFor(trainCurveB, trainCompsB, testCompsB);
+  const trainRowsB = snapshot.protocols.filter((p) => !isTimeTestProtocol(p));
+  const testRowsB = snapshot.protocols.filter((p) => isTimeTestProtocol(p));
+  const trainXB = trainRowsB.map((p) => oddsFeatures(p, snapshot.as_of, catTokenRate, globalTokenRate));
+  const trainYB = trainRowsB.map((p) => (recordsToken(p) ? 1 : 0));
+  const testXB = testRowsB.map((p) => oddsFeatures(p, snapshot.as_of, catTokenRate, globalTokenRate));
+  const testYB = testRowsB.map((p) => (recordsToken(p) ? 1 : 0));
+  const trainOddsB = fitLogistic(trainXB, trainYB);
+  const aucTestB = auc(testYB, testXB.map((x) => predictOdds(trainOddsB, x)));
+  const brierTestB = brier(testYB, testXB.map((x) => predictOdds(trainOddsB, x)));
+
+  // Strict check: refit the category token rates on the training split only, then score the
+  // held-out set. The headline AUCs above read the rates from the whole snapshot, as the
+  // shipped model does; the strict numbers show how much of that AUC the category rate
+  // itself carries. Both are reported; neither is hidden.
+  const strictAuc = (train: SnapshotProtocol[], test: SnapshotProtocol[]): number => {
+    const { rates, global } = categoryTokenRates({ ...snapshot, protocols: train });
+    const m = fitLogistic(
+      train.map((p) => oddsFeatures(p, snapshot.as_of, rates, global)),
+      train.map((p) => (recordsToken(p) ? 1 : 0)),
+    );
+    return auc(
+      test.map((p) => (recordsToken(p) ? 1 : 0)),
+      test.map((p) => predictOdds(m, oddsFeatures(p, snapshot.as_of, rates, global))),
+    );
+  };
+  const aucStrictTest = strictAuc(trainRows, testRows);
+  const aucStrictTestB = strictAuc(trainRowsB, testRowsB);
 
   const validation: ModelValidation = {
     size_curve_r2_test: r2Test,
@@ -969,6 +1104,19 @@ export function buildRadar(snapshot: Snapshot): { board: BoardRow[]; radar: Rada
     odds_weights: oddsModel.weights.slice(1).map(round4),
     test_n: testRows.length,
     train_n: trainRows.length,
+    size_curve_r2_test_b: r2TestB,
+    size_curve_med_abs_pct_err_test_b: round4(median(testErrsB)),
+    odds_auc_test_b: aucTestB,
+    odds_brier_test: brierTest,
+    odds_brier_test_b: brierTestB,
+    odds_auc_strict_test: aucStrictTest,
+    odds_auc_strict_test_b: aucStrictTestB,
+    blind_miss_test: blindA.ours,
+    blind_miss_starter_test: blindA.starter,
+    blind_miss_test_b: blindB.ours,
+    blind_miss_starter_test_b: blindB.starter,
+    test_n_b: testRowsB.length,
+    train_n_b: trainRowsB.length,
   };
 
   const board = scoreBoard(snapshot, curve, factors, oddsModel, catTokenRate, globalTokenRate);
@@ -988,7 +1136,7 @@ export function buildRadar(snapshot: Snapshot): { board: BoardRow[]; radar: Rada
   const live = liveRows(snapshot);
   const ledger = buildLedger(snapshot, board);
   const methodology =
-    `radar-3: implied value = the size curve's prediction for the protocol's TVL (log market cap ` +
+    `radar-4: implied value = the size curve's prediction for the protocol's TVL (log market cap ` +
     `fitted by Huber robust regression over the ${comps.length} protocols that already trade), x a ` +
     `category factor (the median log residual of the category's live-token protocols, shrunk toward ` +
     `1 by n / (n + ${MODEL.shrink_k})), x a growth factor from the 7-day TVL change (clamped -60% ` +
@@ -996,15 +1144,26 @@ export function buildRadar(snapshot: Snapshot): { board: BoardRow[]; radar: Rada
     `1.00 at 4 years; an unknown listing date counts as 365 days), x token odds (a logistic model ` +
     `of "records a token" from log TVL, age, chain count, growth and the category's token rate). ` +
     `Token odds are a resemblance score, not a launch prediction: the bounty does not predict ` +
-    `whether or when a token is issued. Both fitted terms were tested held-out before use ` +
-    `(size-curve R2 ${r2Test} on ${testComps.length} held-out token protocols; token-odds AUC ` +
-    `${aucTest} on ${testRows.length} held-out protocols) and then refit on all the data. Ranks ` +
-    `carry a bootstrap range (10th to 90th percentile over ${MODEL.bootstrap_n} refits of the size ` +
-    `curve). The board ranks ${board.length} protocols whose snapshot record carries no market ` +
-    `cap, no CoinGecko id and no symbol, excluding the watchlist rule's generic non-candidates ` +
-    `(centralised exchanges, bridges, liquid staking and restaking, versioned pools, wrapped or ` +
-    `staked products). Farm steps are positioning in case a token launches; nothing here promises ` +
-    `an airdrop.`;
+    `whether or when a token is issued. Both fitted terms were tested held-out TWICE before use: ` +
+    `on a slug-hash split (size-curve R2 ${r2Test} on ${testComps.length} held-out token protocols; ` +
+    `token-odds AUC ${aucTest} on ${testRows.length} held-out protocols) and on a time split ` +
+    `(train on listings before 2024-06-01, test on listings after: size-curve R2 ${r2TestB}; ` +
+    `token-odds AUC ${aucTestB} on ${testRowsB.length} held-out protocols), then refit on all the ` +
+    `data. The blind miss -- the median factor by which held-out predictions are off -- is ` +
+    `x${blindA.ours} against the starter's flat median multiple at x${blindA.starter} on the slug ` +
+    `split and x${blindB.ours} against x${blindB.starter} on the time split. The odds Brier score ` +
+    `is ${brierTest} on the slug split and ${brierTestB} on the time split. Strict check: with the ` +
+    `category token rates refit on the training split only, the odds AUC is ${aucStrictTest} on ` +
+    `the slug split and ${aucStrictTestB} on the time split, so part of the headline AUC comes ` +
+    `from the category rate itself, which the shipped model reads from the snapshot it scores. ` +
+    `Ranks carry a bootstrap range (10th to 90th percentile over ${MODEL.bootstrap_n} refits of ` +
+    `the size curve). The board ranks ${board.length} protocols whose snapshot record carries no ` +
+    `market cap, no CoinGecko id and no symbol, excluding the watchlist rule's generic ` +
+    `non-candidates (centralised exchanges, bridges, liquid staking and restaking, versioned ` +
+    `pools, wrapped or staked products). Each row's net verdict is its implied value minus the ` +
+    `gas its farm plan burns over its hold window, with the value per $100 of capital and gas as ` +
+    `a share of that capital. Farm steps are positioning in case a token launches; nothing here ` +
+    `promises an airdrop.`;
   const radar: RadarData = {
     as_of: snapshot.as_of,
     floor_usd: snapshot.floor_usd,

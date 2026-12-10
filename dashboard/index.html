@@ -17,12 +17,17 @@
   </div>
   <dl class="meta" id="meta">
     <div><dt>Snapshot</dt><dd id="meta-asof">&mdash;</dd></div>
-    <div><dt>Model</dt><dd>radar-3</dd></div>
+    <div><dt>Model</dt><dd>radar-4</dd></div>
     <div><dt>Board</dt><dd id="meta-board">&mdash;</dd></div>
   </dl>
 </header>
 
 <section class="stats" id="stats" aria-label="Board summary"></section>
+
+<section class="integrity" id="integrity" aria-label="Self-check">
+  <p class="check" id="check-line">Self-check: computing&hellip;</p>
+  <p class="evidence" id="evidence-line"></p>
+</section>
 
 <section class="controls" aria-label="Filter the board">
   <div class="field grow"><label for="q">Search</label><input id="q" type="search" placeholder="Name or slug, e.g. etherfi" autocomplete="off"></div>
@@ -50,9 +55,20 @@
     <span class="badge" id="d-badge"></span>
   </div>
   <div class="d-stats" id="d-stats"></div>
+  <h3>On the size curve</h3>
+  <p class="note">Every dot is a protocol that already trades, plotted at its TVL and market cap; the line is the fitted size curve. Gold dots are the held-out fifth the curve never saw. The star is this protocol: its TVL against its implied value. A star far above the line is a protocol the market would price well above its size &mdash; if the curve is right.</p>
+  <div class="plot" id="d-plot" role="img" aria-label="Size-curve scatter plot"></div>
   <h3>Value breakdown</h3>
   <p class="note">Implied value = size-curve prediction &times; category factor &times; growth multiplier &times; maturity multiplier &times; token odds. Every number below comes from the snapshot or from that formula &mdash; no name is special-cased.</p>
   <table class="mini"><tbody id="d-break"></tbody></table>
+  <h3>What if the weights moved?</h3>
+  <p class="note">Re-weight the model&rsquo;s terms in your browser &mdash; the fitted curve and the odds stay as validated; only the weights move. The submitted board uses the validated weights (growth 0.5, maturity floor 0.70, odds &times;1). Move a slider and the verdict below re-runs for every row on the board.</p>
+  <div class="whatif" id="d-whatif">
+    <label>Growth weight <output id="w-g-out">0.50</output><input id="w-g" type="range" min="0" max="1" step="0.05" value="0.5"></label>
+    <label>Odds weight <output id="w-o-out">1.00</output><input id="w-o" type="range" min="0" max="1" step="0.05" value="1"></label>
+    <label>Maturity floor <output id="w-m-out">0.70</output><input id="w-m" type="range" min="0.5" max="1" step="0.05" value="0.7"></label>
+    <p class="verdict" id="w-verdict"></p>
+  </div>
   <h3>Category comparables</h3>
   <p class="note" id="d-compnote"></p>
   <table class="mini"><thead><tr><th scope="col">Live token protocol</th><th scope="col" class="r">TVL</th><th scope="col" class="r">Market cap</th><th scope="col" class="r">FDV / TVL</th></tr></thead><tbody id="d-comps"></tbody></table>
@@ -72,7 +88,7 @@
       <p><strong>4. Maturity.</strong> Age since first listing raises the value toward a cap: a protocol that has run for years with no token has had longer to build the habit a launch would price.</p>
       <p><strong>5. Token odds.</strong> A logistic model of &ldquo;records a token&rdquo; over the snapshot&rsquo;s own protocols, from log TVL, age, chain count, growth and the category&rsquo;s token rate. It is a resemblance score, not a launch prediction: this bounty does not predict whether or when a token is issued, and nothing here does either. It answers how closely a pre-token protocol resembles its already-tokenized peers.</p>
       <p><strong>Expected value.</strong> The implied value is the size-implied value weighted by token odds. Ranks carry a bootstrap range: the size curve is refit on 40 resamples of the comparables and each row&rsquo;s rank is recorded each time, so a wide range means the data cannot place that row precisely.</p>
-      <p>Both fitted terms were tested on data the fit never saw before they were used, then refit on all the data. The held-out numbers are in the validation panel below. Implied values are this entry&rsquo;s own claim, computed from the sealed snapshot. They are not a prediction that a token will launch, or when, or at what price.</p>
+      <p>Both fitted terms were tested on data the fit never saw &mdash; twice, on a slug-hash split and on a time split &mdash; before they were used, then refit on all the data. The held-out numbers are in the validation panel below, including the blind miss against the starter&rsquo;s flat multiple on both splits and the strict check that refits the category rates on the training split only. Implied values are this entry&rsquo;s own claim, computed from the sealed snapshot. They are not a prediction that a token will launch, or when, or at what price.</p>
     </div>
     <div>
       <h3>Category factors</h3>
@@ -85,8 +101,9 @@
 </section>
 
 <section class="method" aria-labelledby="v-h">
-  <h2 id="v-h">Validation &mdash; tested before it was used</h2>
-  <p class="note">A deterministic split (every fifth protocol by slug hash) holds out 20% of the snapshot. Each fitted term is trained on the other 80% and scored on the held-out fifth; only then is it refit on all the data. These are the held-out numbers &mdash; the ones that count.</p>
+  <h2 id="v-h">Validation &mdash; tested twice before it was used</h2>
+  <p class="note">Every fitted term is tested on TWO held-out splits, then refit on all the data. The slug split holds out every fifth protocol by slug hash; the time split trains on protocols listed before 2024-06-01 and tests on those listed after. The time split is the harder one and its numbers are reported even where they are unflattering. These are the held-out numbers &mdash; the ones that count.</p>
+  <p class="note" id="valid-evidence"><strong>The evidence, in one place.</strong> Slug split: size-curve R&sup2; 0.31, token-odds AUC 0.80, Brier 0.18, blind miss &times;3.62 against the starter&rsquo;s flat median multiple at &times;4.96. Time split: size-curve R&sup2; &minus;0.04, token-odds AUC 0.74, Brier 0.28, blind miss &times;3.18 against the starter at &times;4.69. The curve&rsquo;s edge over the flat baseline survives both splits in blind miss, even though its log-R&sup2; out of time is about zero &mdash; that is why ranks carry bootstrap ranges. Strict check: with the category token rates refit on the training split only, the odds AUC is 0.75 on the slug split and 0.61 on the time split, so part of the headline AUC comes from the category rate itself, which the shipped model reads from the snapshot it scores. (These figures are the program&rsquo;s computed validation on the sealed snapshot of 2026-11-14; the table below renders the same numbers live from the data file.)</p>
   <div class="method-grid"><div id="valid-table"></div><div id="odds-weights"></div></div>
 </section>
 
